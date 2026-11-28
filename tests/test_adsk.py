@@ -13,6 +13,7 @@ ORG = 0x2B76
 WP = 0x2A0A
 CALLST, LSTDRV, CALLBF = 0x5FC6, 0x5FC7, 0x5FC8
 ACOMND, ASUBCM, RDINT = 0x5FE8, 0x5FE9, 0x5FEA
+DSRVER, OUTFLG = 0x4049, 0x2ACE
 BIAS = 0x60
 
 TRAPS = {0x64BA: "MAINLP", 0x6542: "ERRMIS", 0x6520: "ERRPAR",
@@ -31,6 +32,7 @@ class Arduino:
         self.m = m
         self.lines = []
         self.mapped = {1: True, 2: False, 3: False}
+        self.ftp_down = False
         self.log = []
 
     def status(self, code, msg=None):
@@ -66,6 +68,8 @@ class Arduino:
             self.status(0, "DOAD NOT MAPPED")
         elif cmd == 0x68:
             self.status(0xFF)
+        elif cmd == 0x43:                      # PIO CLOSE (APEDSKPR): FTP giu' -> errore 2
+            self.status(2, "NO FTP OR NTP") if self.ftp_down else self.status(0xFF)
         m.mem[ACOMND] = 0
 
     def next_line(self):
@@ -76,10 +80,13 @@ class Arduino:
 
 
 class CPU:
-    def __init__(self, blob, tokens, aa=True):
+    def __init__(self, blob, tokens, aa=True, ver="s", output=0):
         self.mem = bytearray(65536)
         self.mem[ORG:ORG + len(blob)] = blob
         self.mem[0x4000] = 0xAA if aa else 0x00
+        self.mem[DSRVER] = ord(ver)
+        self.mem[OUTFLG:OUTFLG + 2] = output.to_bytes(2, "big")
+        self.printer = []                      # righe che PRINT manderebbe anche a OUTPUT
         self.mem[LSTDRV] = 2
         self.tokens = list(tokens)
         self.ard = Arduino(self)
@@ -177,6 +184,8 @@ class CPU:
             n = self.mem[r3]
             assert 1 <= n <= 40, "lunghezza riga %d" % n
             self.out.append(bytes(self.mem[r3 + 1:r3 + 1 + n]).decode())
+            if self.rw(OUTFLG):
+                self.printer.append(self.out[-1])
             ret = self.reg(11)
             for r in (0, 1, 2, 3, 4, 7, 9, 11):
                 self.setreg(r, 0xDEAD)
@@ -338,6 +347,30 @@ def main():
     check("parola sconosciuta -> Illegal Command", r == "ERRTXT:608F", r)
     c, r = run(blob, "FOOBAR")
     check("parola di 6 lettere -> Illegal Command", r == "ERRTXT:608F", r)
+
+    c, r = run(blob, "PCLS")
+    check("PCLS -> comando >43, nessun messaggio", r == "MAINLP" and
+          [x[0] for x in c.ard.log] == [0x43] and not c.out and c.honks == 0, (r, c.ard.log, c.out))
+    c = CPU(blob, ["PCLS"])
+    c.ard.ftp_down = True
+    r = c.run()
+    check("PCLS con FTP giu' -> messaggio + HONK", r == "MAINLP" and
+          c.out == ["NO FTP OR NTP"] and c.honks == 1, (r, c.out))
+
+    c, r = run(blob, "SMAP", ver="s", output=0xFFFF)
+    check("v12s + OUTPUT ON: l'elenco va anche alla stampante", r == "MAINLP" and
+          len(c.printer) == 3 and c.rw(OUTFLG) == 0xFFFF, (r, c.printer))
+    c, r = run(blob, "SMAP", ver="p", output=0xFFFF)
+    check("v12p + OUTPUT ON: elenco solo a schermo, OUTPUT ripristinato", r == "MAINLP" and
+          len(c.out) == 3 and not c.printer and c.rw(OUTFLG) == 0xFFFF, (r, c.out, c.printer))
+    c, r = run(blob, "LDSK 2", ver="p", output=0x1234)
+    check("v12p + OUTPUT ON: errore dopo l'elenco va alla stampante", r == "MAINLP" and
+          c.printer == ["DOAD NOT MAPPED"] and c.rw(OUTFLG) == 0x1234, (r, c.printer))
+    c, r = run(blob, "LDIR", ver="p", output=0)
+    check("v12p + OUTPUT OFF: OUTPUT resta spento", r == "MAINLP" and
+          len(c.out) == 3 and c.rw(OUTFLG) == 0, (r, c.out))
+    c, r = run(blob, "TIME", ver="p", output=0xFFFF)
+    check("v12p: TIME (una riga) va alla stampante", c.printer == ["2026-11-12 17:00"], c.printer)
 
     c, r = run(blob, "LDIR", aa=False)
     check("senza APEDSK99 -> Device Error", r == "ERRDEV" and not c.ard.log, r)

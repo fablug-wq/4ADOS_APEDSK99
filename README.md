@@ -30,10 +30,43 @@ solo i comandi specifici di APEDSK99.
 | `TIME` | `CALL TIME` | data e ora dal server NTP |
 | `ACFG` | `CALL ACFG` | applica la configurazione di rete (ACFG.DSK su DSK1) |
 | `ARST` | `CALL ARST` | mostra la versione e resetta APEDSK99 |
+| `PCLS` | `CLOSE` del file `PIO` | chiude la stampa di APEDSKPR e la manda via FTP |
 
 I nomi vanno da 1 a 8 caratteri e si scrivono senza virgolette. 4A DOS li
 converte in maiuscolo. Gli elenchi lunghi rispettano `MORE`, e i messaggi
 vanno anche su `OUTPUT` se è attivo, come quelli degli altri comandi.
+
+## Stampa con APEDSKPR
+
+Con la DSR APEDSKPR di [apedsk99_mod](https://github.com/fablug-wq/apedsk99_mod)
+`PIO` e `RS232` sono la stampante virtuale: quello che si stampa va in
+`/PRINT.TXT` sulla SD e parte via FTP quando il file si chiude. 4A DOS però
+riapre la stampante a ogni riga e non la chiude mai, né con `PRINT` né con
+`OUTPUT OFF`. Per questo:
+
+- serve il firmware di apedsk99_mod aggiornato, in cui un `OPEN` con il file
+  ancora aperto continua lo stesso file;
+- a stampa finita si dà `PCLS`, che chiude il file e lo manda via FTP. Se il
+  server FTP non risponde compare il messaggio d'errore e il file resta sulla SD.
+
+```
+PRINT DSK1.LETTERA
+PCLS
+```
+
+```
+OUTPUT ON
+DIR
+TIME
+OUTPUT OFF
+PCLS
+```
+
+Con `OUTPUT ON` e APEDSKPR gli elenchi su più righe (`LDSK`, `SMAP`, `LDIR`,
+`AHLP`) vanno solo sullo schermo. La stampante virtuale usa gli stessi
+registri dell'Arduino del comando in corso, e una riga stampata a metà elenco
+lo interromperebbe. I messaggi di una riga (`TIME`, gli errori) vengono
+stampati. Con la DSR standard e una stampante vera non cambia niente.
 
 ## Come funziona
 
@@ -46,10 +79,10 @@ vanno anche su `OUTPUT` se è attivo, come quelli degli altri comandi.
   non è nella tabella comandi, 4A DOS salta a `>653C` ("Illegal Command").
   Lì la patch mette un `B @>2B76`. Il modulo cerca la parola fra i comandi
   APEDSK99 e, se non la trova, mostra il solito "Illegal Command".
-- **Dove sta il codice.** Il modulo (538 byte) è nella GROM a `>6500`.
+- **Dove sta il codice.** Il modulo (578 byte) è nella GROM a `>6500`.
   All'avvio la routine GPL a `>64E0`, chiamata dalla voce del menu, lo
-  copia in RAM a `>2B76`–`>2D8F`. Il valore
-  iniziale di FSTLOW (`>2028`) passa da `>2B76` a `>2D90`, così il loader di
+  copia in RAM a `>2B76`–`>2DB7`. Il valore
+  iniziale di FSTLOW (`>2028`) passa da `>2B76` a `>2DB8`, così il loader di
   `LOAD` non lo sovrascrive.
 
 Byte modificati:
@@ -59,7 +92,7 @@ Byte modificati:
 | 4ADOSC.BIN | `>653C` | `0203 608F` (LI R3,>608F) | `0460 2B76` (B @>2B76) |
 | 4ADOSC.BIN | `>63AE` | ramo "INSERT CHARA1" (non più usato) | banner all'avvio |
 | 4ADOSC.BIN | `>6470` | `0460 71A6` (B @AUTO-BAT) | `0460 63B0` (B @banner) |
-| 4ADOSC.BIN | `>779A` | `2B76` | `2D90` (FSTLOW) |
+| 4ADOSC.BIN | `>779A` | `2B76` | `2DB8` (FSTLOW) |
 | 4ADOSG.BIN | `>6004` | `6090` (lista power-up) | `0000` (nessun avvio automatico) |
 | 4ADOSG.BIN | `>64B2` | `64D0` (EXIT) | `64E0` (avvio dal menu) |
 | 4ADOSG.BIN | `>64B4` | `06` "4A DOS" | `0E` "4ADOS APEDSK99" (nome nel menu) |
@@ -115,8 +148,8 @@ prima di applicare le patch. Poi scrive `build/4ADOSC.BIN` e
 originali.
 
 `tests/test_adsk.py` esegue il modulo su un mini-emulatore TMS9900 con un
-Arduino simulato. Prova parametri, errori, elenchi su più righe, ARST e
-TIME.
+Arduino simulato. Prova parametri, errori, elenchi su più righe, ARST,
+TIME, PCLS e gli elenchi con APEDSKPR e `OUTPUT ON`.
 
 ## Limiti
 
@@ -125,7 +158,7 @@ TIME.
 - `ACHR` non c'è, perché 4A DOS carica già il proprio set di caratteri.
 - `TIME` mostra data e ora, ma non c'è una variabile `NTP$` da riempire.
 - Il modulo viene copiato in RAM solo all'avvio della cartuccia. Se un
-  programma lanciato da 4A DOS sovrascrive `>2B76`–`>2D8F`, basta riavviare
+  programma lanciato da 4A DOS sovrascrive `>2B76`–`>2DB7`, basta riavviare
   4A DOS dal menu del FinalGROM99.
 - Una parola di 4 lettere sconosciuta passa prima dal modulo, ma il
   risultato non cambia: "Illegal Command".

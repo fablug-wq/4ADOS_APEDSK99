@@ -12,7 +12,7 @@
 *   PDSK n   UDSK n   LDSK [n]
 *   MDSK n NOME   NDSK n NOME
 *   RDSK NOME  FGET NOME  FPUT NOME  ADSR NOME  CDIR NOME
-*   SMAP  LDIR  AHLP  TIME  ACFG  ARST
+*   SMAP  LDIR  AHLP  TIME  ACFG  ARST  PCLS
 ********************************************************************
 
 * --- registri APEDSK99 (DSR v12s) ---------------------------------
@@ -22,6 +22,7 @@ CALLBF EQU  >5FC8              buffer 32 byte da/per l'Arduino
 ACOMND EQU  >5FE8              registro comando
 ASUBCM EQU  >5FE9              registro sottocomando
 RDINT  EQU  >5FEA              INC = riga successiva
+DSRVER EQU  >4049              ultima lettera della versione: 's' o 'p' (APEDSKPR)
 
 * --- punti di aggancio in 4A DOS (ROM 4ADOSC.BIN) -------------------
 PARSE  EQU  >6298              vettore BLWP: parola successiva -> ARGLEN
@@ -35,6 +36,7 @@ ERRDEV EQU  >6536              "Device Error"
 ERRTXT EQU  >6546              stampa errore in R3 e chiude la riga
 MSGCMD EQU  >608F              testo "Illegal Command"
 HONK   EQU  >6E2E              BL: suono di errore
+OUTFLG EQU  >2ACE              <> 0: OUTPUT ON (PRINT scrive anche sulla stampante)
 
 * Registri: PRINT altera R0-R4, R7, R9, R11; R6 (cursore) e' di 4A DOS.
 * Qui si usano R8 = codice comando, R10 = tipo; R5 e R6 non si toccano.
@@ -141,7 +143,15 @@ DOC1   CI   R10,TLIST
        JEQ  LIST
        CI   R10,TLDSK
        JNE  STATUS
-LIST   MOVB @CALLST,R0         0 = nessun DOAD montato
+* Con APEDSKPR la stampante virtuale usa gli stessi registri dell'Arduino
+* (CALLBF, ACOMND): una riga stampata durante un elenco interrompe il
+* comando e l'elenco non finisce piu'. Gli elenchi vanno solo sullo
+* schermo; OUTPUT torna com'era in STATUS.
+LIST   CB   @DSRVER,@BP
+       JNE  LIST0
+       MOV  @OUTFLG,@OUTSAV
+       CLR  @OUTFLG
+LIST0  MOVB @CALLST,R0         0 = nessun DOAD montato
        JEQ  STATUS
 LIST1  CB   @CALLST,@BF0       >F0 = fine elenco
        JEQ  STATUS
@@ -149,7 +159,11 @@ LIST1  CB   @CALLST,@BF0       >F0 = fine elenco
        INC  @RDINT             chiede la riga successiva
        JMP  LIST1
 
-STATUS CB   @CALLST,@BF0
+STATUS MOV  @OUTSAV,R0         OUTPUT sospeso per l'elenco?
+       JEQ  STAT1
+       MOV  R0,@OUTFLG         si': lo rimette
+       CLR  @OUTSAV
+STAT1  CB   @CALLST,@BF0
        JHE  SUBC               >F0 / >FF: tutto bene, nessun messaggio
        BL   @SHOWBF            messaggio di errore o informativo
        CB   @CALLST,@B9
@@ -223,6 +237,8 @@ CMDTBL TEXT 'PDSK'
        BYTE >35,TTIME
        TEXT 'ACFG'
        BYTE >36,TNONE
+       TEXT 'PCLS'                chiude la stampa di APEDSKPR, invio FTP
+       BYTE >43,TNONE
        BYTE 0
 
 B1     BYTE 1
@@ -232,9 +248,11 @@ B80    BYTE >80
 BAA    BYTE >AA
 BF0    BYTE >F0
 BSPC   BYTE ' '
+BP     TEXT 'p'
 SUBCM  BYTE 0
        EVEN
 SAVR11 DATA 0
+OUTSAV DATA 0                  OUTFLG durante un elenco con APEDSKPR
 LINE   BSS  33
        EVEN
 ADSKE
