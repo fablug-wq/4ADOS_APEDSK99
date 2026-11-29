@@ -23,7 +23,7 @@ solo i comandi specifici di APEDSK99.
 | `FGET NOME` | `CALL FGET("NOME")` | scarica un DOAD dal server FTP |
 | `FPUT NOME` | `CALL FPUT("NOME")` | carica un DOAD sul server FTP |
 | `CDIR NOME` | `CALL CDIR("NOME")` | cambia la cartella di lavoro |
-| `ADSR NOME` | `CALL ADSR("NOME")` | carica un'altra DSR e resetta |
+| `ADSR` | — | non disponibile: mostra "Not allowed here." e non fa niente |
 | `SMAP` | `CALL SMAP` | mostra i DOAD montati e le cartelle |
 | `LDIR` | `CALL LDIR` | elenca i DOAD nella cartella |
 | `AHLP` | `CALL AHLP` | aiuto di APEDSK99 |
@@ -35,6 +35,13 @@ solo i comandi specifici di APEDSK99.
 I nomi vanno da 1 a 8 caratteri e si scrivono senza virgolette. 4A DOS li
 converte in maiuscolo. Gli elenchi lunghi rispettano `MORE`, e i messaggi
 vanno anche su `OUTPUT` se è attivo, come quelli degli altri comandi.
+
+## Cambiare DSR
+
+Da 4A DOS la DSR non si può cambiare. Dopo `ADSR` l'Arduino si resetta e
+ricarica la DSR con il TI acceso, e il TI si blocca. Per questo `ADSR`
+mostra solo "Not allowed here.". La DSR si cambia da TI BASIC con
+`CALL ADSR("NOME")`, poi FCTN-QUIT; dopo si avvia 4A DOS.
 
 ## Stampa con APEDSKPR
 
@@ -79,10 +86,10 @@ stampati. Con la DSR standard e una stampante vera non cambia niente.
   non è nella tabella comandi, 4A DOS salta a `>653C` ("Illegal Command").
   Lì la patch mette un `B @>2B76`. Il modulo cerca la parola fra i comandi
   APEDSK99 e, se non la trova, mostra il solito "Illegal Command".
-- **Dove sta il codice.** Il modulo (578 byte) è nella GROM a `>6500`.
+- **Dove sta il codice.** Il modulo (624 byte) è nella GROM a `>6500`.
   All'avvio la routine GPL a `>64E0`, chiamata dalla voce del menu, lo
-  copia in RAM a `>2B76`–`>2DB7`. Il valore
-  iniziale di FSTLOW (`>2028`) passa da `>2B76` a `>2DB8`, così il loader di
+  copia in RAM a `>2B76`–`>2DE5`. Il valore
+  iniziale di FSTLOW (`>2028`) passa da `>2B76` a `>2DE6`, così il loader di
   `LOAD` non lo sovrascrive.
 
 Byte modificati:
@@ -92,7 +99,7 @@ Byte modificati:
 | 4ADOSC.BIN | `>653C` | `0203 608F` (LI R3,>608F) | `0460 2B76` (B @>2B76) |
 | 4ADOSC.BIN | `>63AE` | ramo "INSERT CHARA1" (non più usato) | banner all'avvio |
 | 4ADOSC.BIN | `>6470` | `0460 71A6` (B @AUTO-BAT) | `0460 63B0` (B @banner) |
-| 4ADOSC.BIN | `>779A` | `2B76` | `2DB8` (FSTLOW) |
+| 4ADOSC.BIN | `>779A` | `2B76` | `2DE6` (FSTLOW) |
 | 4ADOSG.BIN | `>6004` | `6090` (lista power-up) | `0000` (nessun avvio automatico) |
 | 4ADOSG.BIN | `>64B2` | `64D0` (EXIT) | `64E0` (avvio dal menu) |
 | 4ADOSG.BIN | `>64B4` | `06` "4A DOS" | `0E` "4ADOS APEDSK99" (nome nel menu) |
@@ -149,7 +156,7 @@ originali.
 
 `tests/test_adsk.py` esegue il modulo su un mini-emulatore TMS9900 con un
 Arduino simulato. Prova parametri, errori, elenchi su più righe, ARST,
-TIME, PCLS e gli elenchi con APEDSKPR e `OUTPUT ON`.
+TIME, PCLS, ADSR bloccato e gli elenchi con APEDSKPR e `OUTPUT ON`.
 
 ## Limiti
 
@@ -158,7 +165,7 @@ TIME, PCLS e gli elenchi con APEDSKPR e `OUTPUT ON`.
 - `ACHR` non c'è, perché 4A DOS carica già il proprio set di caratteri.
 - `TIME` mostra data e ora, ma non c'è una variabile `NTP$` da riempire.
 - Il modulo viene copiato in RAM solo all'avvio della cartuccia. Se un
-  programma lanciato da 4A DOS sovrascrive `>2B76`–`>2DB7`, basta riavviare
+  programma lanciato da 4A DOS sovrascrive `>2B76`–`>2DE5`, basta riavviare
   4A DOS dal menu del FinalGROM99.
 - Una parola di 4 lettere sconosciuta passa prima dal modulo, ma il
   risultato non cambia: "Illegal Command".

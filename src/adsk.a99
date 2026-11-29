@@ -50,6 +50,7 @@ TDNAM  EQU  4                  numero DSK + nome
 TNAME  EQU  5                  solo nome
 TRST   EQU  6                  ARST (sottocomando >68)
 TTIME  EQU  7                  TIME: mostra sempre il buffer
+TNO    EQU  8                  non disponibile da 4A DOS (ADSR)
 
        AORG >2B76
 
@@ -81,7 +82,17 @@ NOTOUR LI   R3,MSGCMD          non e' nostro: errore standard di 4A DOS
 FOUND  CB   @>4000,@BAA        DSR APEDSK99 presente?
        JEQ  FND1
        B    @ERRDEV
-FND1   CLR  R0
+FND1   CI   R10,TNO
+       JNE  FND0
+* ADSR: l'Arduino si resetta e ricarica la DSR con il TI acceso; da 4A DOS
+* il TI si blocca. La DSR si cambia da TI BASIC (CALL ADSR, poi FCTN-QUIT).
+NO1    BLWP @PARSE             salta il resto della riga (4A DOS
+       MOVB @ARGLEN,R0         la leggerebbe come altri comandi)
+       JNE  NO1
+       LI   R3,MSGNO
+       BL   @PRINT
+       B    @MAINLP
+FND0   CLR  R0
        CI   R10,TRST
        JNE  FND2
        LI   R0,>6800           ARST: sottocomando reset
@@ -222,7 +233,7 @@ CMDTBL TEXT 'PDSK'
        TEXT 'FPUT'
        BYTE >22,TNAME
        TEXT 'ADSR'
-       BYTE >23,TNAME
+       BYTE >23,TNO
        TEXT 'CDIR'
        BYTE >24,TNAME
        TEXT 'SMAP'
@@ -249,6 +260,8 @@ BAA    BYTE >AA
 BF0    BYTE >F0
 BSPC   BYTE ' '
 BP     TEXT 'p'
+MSGNO  BYTE 17
+       TEXT 'Not allowed here.'
 SUBCM  BYTE 0
        EVEN
 SAVR11 DATA 0

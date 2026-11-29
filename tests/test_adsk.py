@@ -372,6 +372,11 @@ def main():
     c, r = run(blob, "TIME", ver="p", output=0xFFFF)
     check("v12p: TIME (una riga) va alla stampante", c.printer == ["2026-11-12 17:00"], c.printer)
 
+    for line in ("ADSR APEDSKPR", "ADSR", "ADSR ABCDEFGHI"):
+        c, r = run(blob, line)
+        check("%s: solo 'Not allowed here.', nessun comando" % line, r == "MAINLP" and
+              c.out == ["Not allowed here."] and not c.ard.log and c.honks == 0, (r, c.out, c.ard.log))
+
     c, r = run(blob, "LDIR", aa=False)
     check("senza APEDSK99 -> Device Error", r == "ERRDEV" and not c.ard.log, r)
 
