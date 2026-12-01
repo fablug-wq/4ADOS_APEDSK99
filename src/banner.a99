@@ -35,4 +35,58 @@ BLANK  BYTE 1
        TEXT ' '
        EVEN
 BANEND
+
+********************************************************************
+* ADSR da 4A DOS (chiamata con BL dal modulo ADSK, interrupt spenti).
+*
+* Dopo il comando l'Arduino libera il TI e dopo circa 15 ms si resetta:
+* finche' setup() non riprende il controllo i suoi pin sono flottanti e
+* la RAM della scheda (DSR >4000->5FFF e 32K >2000->3FFF, >A000->FFFF)
+* e' in uno stato indefinito. Il TI BASIC sopravvive perche' in quel
+* momento e' gia' tornato al GPL (ROM, GROM, VDP, scratchpad).
+* Qui si fa lo stesso: subito dopo il comando si passa al workspace GPL
+* (>83E0) e si eseguono solo istruzioni della ROM; si contano 60 frame
+* della VDP (1 s, contro una finestra di ~16 ms; il tempo in cui setup()
+* tiene fermo il TI non conta), si controlla che a >4000 ci sia >AA e
+* si riparte da capo con 4A DOS dalla GROM (>64E0): modulo ricopiato,
+* banner, AUTO-BAT. Non si conta sulla 32K sopravvissuta.
+*
+* DSR inesistente: il firmware risponde subito con CALLST = 4 e non si
+* resetta; si torna al modulo (B *R11) che mostra l'errore.
+*
+* Lo spazio e' quello rimasto nell'ex ramo CHARA1, in due pezzi: i byte
+* >640D->6412 ('CHARA1') restano, la routine del font a >7FB0 li legge.
+********************************************************************
+ACOMND EQU  >5FE8
+CALLST EQU  >5FC6
+VDPST  EQU  >8802
+GROMWA EQU  >9C02
+START  EQU  >64E0              avvio di 4A DOS nella GROM (gromhook)
+GPLRET EQU  >006A              ritorno all'interprete GPL
+
+ADSRR  LI   R0,>2300           comando ADSR (nome gia' in CALLBF)
+       MOVB R0,@ACOMND
+       LI   R0,>0400           4 = DSR non trovato
+       CB   @CALLST,R0
+       JNE  ADSR1
+       B    *R11               niente reset: torna al modulo
+ADSR1  LWPI >83E0              via dalla RAM della scheda
+ADSR2  LI   R2,60              60 frame = 1 s
+ADSR3  MOVB @VDPST,R1          legge e azzera il flag di frame
+       JLT  ADSR4
+       JMP  ADSR3
+       BSS  >640D-$
+       TEXT 'CHARA1'           letto dalla routine del font
+       EVEN
+ADSR4  DEC  R2
+       JNE  ADSR3
+       LI   R1,>AA00           DSR caricato?
+       CB   @>4000,R1
+       JNE  ADSR2              no: altra attesa
+       LI   R0,START           riparte 4A DOS dalla GROM
+       MOVB R0,@GROMWA
+       SWPB R0
+       MOVB R0,@GROMWA
+       B    @GPLRET
+ADSRE
        END

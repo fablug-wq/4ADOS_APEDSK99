@@ -36,6 +36,7 @@ ERRDEV EQU  >6536              "Device Error"
 ERRTXT EQU  >6546              stampa errore in R3 e chiude la riga
 MSGCMD EQU  >608F              testo "Illegal Command"
 HONK   EQU  >6E2E              BL: suono di errore
+ADSRR  EQU  >63E6              ADSR nella ROM (banner.a99)
 OUTFLG EQU  >2ACE              <> 0: OUTPUT ON (PRINT scrive anche sulla stampante)
 
 * Registri: PRINT altera R0-R4, R7, R9, R11; R6 (cursore) e' di 4A DOS.
@@ -50,7 +51,7 @@ TDNAM  EQU  4                  numero DSK + nome
 TNAME  EQU  5                  solo nome
 TRST   EQU  6                  ARST (sottocomando >68)
 TTIME  EQU  7                  TIME: mostra sempre il buffer
-TNO    EQU  8                  non disponibile da 4A DOS (ADSR)
+TDSR   EQU  8                  ADSR: nome, poi la routine in ROM
 
        AORG >2B76
 
@@ -82,17 +83,7 @@ NOTOUR LI   R3,MSGCMD          non e' nostro: errore standard di 4A DOS
 FOUND  CB   @>4000,@BAA        DSR APEDSK99 presente?
        JEQ  FND1
        B    @ERRDEV
-FND1   CI   R10,TNO
-       JNE  FND0
-* ADSR: l'Arduino si resetta e ricarica la DSR con il TI acceso; da 4A DOS
-* il TI si blocca. La DSR si cambia da TI BASIC (CALL ADSR, poi FCTN-QUIT).
-NO1    BLWP @PARSE             salta il resto della riga (4A DOS
-       MOVB @ARGLEN,R0         la leggerebbe come altri comandi)
-       JNE  NO1
-       LI   R3,MSGNO
-       BL   @PRINT
-       B    @MAINLP
-FND0   CLR  R0
+FND1   CLR  R0
        CI   R10,TRST
        JNE  FND2
        LI   R0,>6800           ARST: sottocomando reset
@@ -125,6 +116,8 @@ GD1    CB   R0,@B1
        JNE  DOCMD
        JMP  GETNAM
 NAMEQ  CI   R10,TNAME
+       JEQ  GETNAM
+       CI   R10,TDSR
        JNE  DOCMD
 * nome DOAD / cartella / DSR (1-8 caratteri)
 GETNAM BLWP @PARSE
@@ -140,6 +133,8 @@ GN1    MOVB *R1+,*R2+
        DEC  R0
        JNE  GN1
        MOVB R0,*R2             terminatore >00
+       CI   R10,TDSR
+       JEQ  DSRGO
 
 * --- esecuzione --------------------------------------------------------
 DOCMD  MOVB @SUBCM,@ASUBCM
@@ -214,6 +209,17 @@ SB4    SWPB R4
        MOV  @SAVR11,R11
        RT
 
+* --- ADSR -------------------------------------------------------------
+* Dopo il comando l'Arduino si resetta e per un momento la RAM della
+* scheda (anche la 32K, dove stanno questo modulo e il workspace di
+* 4A DOS) non e' affidabile: il comando lo manda una routine nella ROM
+* (ADSRR, banner.a99), che aspetta, controlla la DSR e fa ripartire
+* 4A DOS dalla GROM. Torna qui solo se la DSR non esiste.
+DSRGO  MOVB @SUBCM,@ASUBCM
+       LIMI 0
+       BL   @ADSRR
+       JMP  STATUS             CALLST = 4: "DSR not found"
+
 * --- dati ---------------------------------------------------------------
 * nome (4), codice comando, tipo
 CMDTBL TEXT 'PDSK'
@@ -233,7 +239,7 @@ CMDTBL TEXT 'PDSK'
        TEXT 'FPUT'
        BYTE >22,TNAME
        TEXT 'ADSR'
-       BYTE >23,TNO
+       BYTE >23,TDSR
        TEXT 'CDIR'
        BYTE >24,TNAME
        TEXT 'SMAP'
@@ -260,8 +266,6 @@ BAA    BYTE >AA
 BF0    BYTE >F0
 BSPC   BYTE ' '
 BP     TEXT 'p'
-MSGNO  BYTE 17
-       TEXT 'Not allowed here.'
 SUBCM  BYTE 0
        EVEN
 SAVR11 DATA 0

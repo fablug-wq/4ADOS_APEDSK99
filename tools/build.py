@@ -107,6 +107,11 @@ def main():
     ban = open(ban_f, "rb").read()
     if len(ban) > 0x6438 - 0x63AE or ban[2:4] != b"\x06\xA0":
         sys.exit("errore: banner.bin inatteso (%d byte)" % len(ban))
+    # ADSRR (ADSR da 4A DOS) a >63E6 come in adsk.a99; 'CHARA1' a >640D
+    # resta: la routine del font a >7FB0 lo confronta con la GROM
+    if ban[0x63E6 - 0x63AE:0x63E6 - 0x63AE + 4] != b"\x02\x00\x23\x00" or \
+            ban[0x640D - 0x63AE:0x6413 - 0x63AE] != b"CHARA1":
+        sys.exit("errore: ADSRR non a >63E6 o 'CHARA1' spostato")
     patch(rom, 0x63AE, b"\x02\x01\x7E\xB4\x02\x02\x00\xD0", ban, "ramo CHARA1")
     patch(rom, 0x6470, b"\x04\x60\x71\xA6", b"\x04\x60\x63\xB0", "B AUTO-BAT")
     # FSTLOW iniziale (copiato a >2028): il loader E/A non sovrascrive il modulo

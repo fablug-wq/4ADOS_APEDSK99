@@ -58,6 +58,8 @@ class Arduino:
                 self.status(1, "DOAD NOT FOUND")
             else:
                 self.status(0xFF)
+        elif cmd == 0x23 and name == "NOPE":    # ADSR: DSR inesistente, nessun reset
+            self.status(4, "DSR NOT FOUND")
         elif cmd in (0x11, 0x20, 0x21, 0x22, 0x23, 0x24):
             self.status(0xFF)
         elif cmd == 0x34:
@@ -86,6 +88,7 @@ class CPU:
         self.mem[0x4000] = 0xAA if aa else 0x00
         self.mem[DSRVER] = ord(ver)
         self.mem[OUTFLG:OUTFLG + 2] = output.to_bytes(2, "big")
+        self.limi = self.limi_at_adsr = None
         self.printer = []                      # righe che PRINT manderebbe anche a OUTPUT
         self.mem[LSTDRV] = 2
         self.tokens = list(tokens)
@@ -197,6 +200,13 @@ class CPU:
                 self.setreg(r, 0xDEAD)
             self.pc = self.reg(11)
             return None
+        if self.pc == 0x63E6:                  # ADSRR nella ROM (banner.a99)
+            self.limi_at_adsr = self.limi
+            self.wb(ACOMND, 0x23)
+            if self.mem[CALLST] == 4:          # DSR inesistente: B *R11
+                self.pc = self.reg(11)
+                return None
+            return "ADSRR"                     # reset dell'Arduino, 4A DOS riparte
         if self.pc in TRAPS:
             res = TRAPS[self.pc]
             if res == "ERRTXT":
@@ -252,6 +262,9 @@ class CPU:
             v = (self.reg(op & 15) + self.fetch()) & 0xFFFF
             self.setreg(op & 15, v)
             self.cmp(v, 0, False)
+            return
+        if op == 0x0300:                                    # LIMI
+            self.limi = self.fetch()
             return
         if op & 0xFFF0 == 0x0280:                           # CI
             self.cmp(self.reg(op & 15), self.fetch(), False)
@@ -372,10 +385,16 @@ def main():
     c, r = run(blob, "TIME", ver="p", output=0xFFFF)
     check("v12p: TIME (una riga) va alla stampante", c.printer == ["2026-11-12 17:00"], c.printer)
 
-    for line in ("ADSR APEDSKPR", "ADSR", "ADSR ABCDEFGHI"):
-        c, r = run(blob, line)
-        check("%s: solo 'Not allowed here.', nessun comando" % line, r == "MAINLP" and
-              c.out == ["Not allowed here."] and not c.ard.log and c.honks == 0, (r, c.out, c.ard.log))
+    c, r = run(blob, "ADSR APEDSKPR")
+    check("ADSR APEDSKPR: interrupt spenti, nome in CALLBF, routine nella ROM", r == "ADSRR" and
+          c.limi_at_adsr == 0 and c.ard.log == [(0x23, 0, "APEDSKPR", 0)] and not c.out, (r, c.ard.log, c.out))
+    c, r = run(blob, "ADSR NOPE")
+    check("ADSR DSR inesistente: messaggio + HONK, si resta in 4A DOS", r == "MAINLP" and
+          c.out == ["DSR NOT FOUND"] and c.honks == 1, (r, c.out))
+    c, r = run(blob, "ADSR")
+    check("ADSR senza nome: Missing Parameter", r == "ERRMIS" and not c.ard.log, (r, c.ard.log))
+    c, r = run(blob, "ADSR ABCDEFGHI")
+    check("ADSR nome lungo: Illegal Parameter", r == "ERRPAR" and not c.ard.log, (r, c.ard.log))
 
     c, r = run(blob, "LDIR", aa=False)
     check("senza APEDSK99 -> Device Error", r == "ERRDEV" and not c.ard.log, r)

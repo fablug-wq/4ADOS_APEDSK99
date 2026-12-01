@@ -23,7 +23,7 @@ solo i comandi specifici di APEDSK99.
 | `FGET NOME` | `CALL FGET("NOME")` | scarica un DOAD dal server FTP |
 | `FPUT NOME` | `CALL FPUT("NOME")` | carica un DOAD sul server FTP |
 | `CDIR NOME` | `CALL CDIR("NOME")` | cambia la cartella di lavoro |
-| `ADSR` | — | non disponibile: mostra "Not allowed here." e non fa niente |
+| `ADSR NOME` | `CALL ADSR("NOME")` | carica un'altra DSR e fa ripartire 4A DOS |
 | `SMAP` | `CALL SMAP` | mostra i DOAD montati e le cartelle |
 | `LDIR` | `CALL LDIR` | elenca i DOAD nella cartella |
 | `AHLP` | `CALL AHLP` | aiuto di APEDSK99 |
@@ -38,10 +38,31 @@ vanno anche su `OUTPUT` se è attivo, come quelli degli altri comandi.
 
 ## Cambiare DSR
 
-Da 4A DOS la DSR non si può cambiare. Dopo `ADSR` l'Arduino si resetta e
-ricarica la DSR con il TI acceso, e il TI si blocca. Per questo `ADSR`
-mostra solo "Not allowed here.". La DSR si cambia da TI BASIC con
-`CALL ADSR("NOME")`, poi FCTN-QUIT; dopo si avvia 4A DOS.
+`ADSR NOME` carica `NOME.DSR` dalla SD e fa ripartire 4A DOS da capo:
+banner, `DSK1.AUTO-BAT`, mappature dei DSK di default. Per circa un
+secondo lo schermo resta fermo. Se la DSR non esiste compare
+"DSR not found" e 4A DOS continua.
+
+Cosa succede. Dopo il comando l'Arduino libera il TI e circa 15 ms dopo si
+resetta. Finché `setup()` non riprende il controllo, i suoi pin sono
+flottanti e la RAM della scheda è in uno stato indefinito. Quella RAM è sia
+la DSR (`>4000`–`>5FFF`) sia la 32K (`>2000`–`>3FFF`, `>A000`–`>FFFF`), dove
+stanno il modulo e il workspace di 4A DOS (`>2A0A`). Il TI BASIC sopravvive
+perché in quel momento è già tornato al GPL, cioè alla ROM e alla GROM della
+console, alla VDP e allo scratchpad. `ADSR` fa lo stesso:
+
+- il modulo legge il nome, spegne gli interrupt e chiama una routine nella
+  ROM (`ADSRR` in `src/banner.a99`, a `>63E6`);
+- la routine scrive il comando, passa subito al workspace GPL (`>83E0`) e
+  aspetta 60 frame della VDP (1 s, contro una finestra di circa 16 ms). Il
+  tempo in cui `setup()` tiene fermo il TI non conta;
+- controlla che a `>4000` ci sia `>AA` (se no aspetta ancora) e fa ripartire
+  4A DOS dalla GROM (`>64E0`): il modulo viene ricopiato e non si conta
+  sulla 32K sopravvissuta.
+
+Il co-simulatore non riproduce i pin flottanti. Nei test, subito dopo il
+comando, la 32K viene riempita di dati a caso, e si controlla che durante
+l'attesa il TI esegua solo la routine nella ROM.
 
 ## Stampa con APEDSKPR
 
@@ -86,10 +107,10 @@ stampati. Con la DSR standard e una stampante vera non cambia niente.
   non è nella tabella comandi, 4A DOS salta a `>653C` ("Illegal Command").
   Lì la patch mette un `B @>2B76`. Il modulo cerca la parola fra i comandi
   APEDSK99 e, se non la trova, mostra il solito "Illegal Command".
-- **Dove sta il codice.** Il modulo (624 byte) è nella GROM a `>6500`.
+- **Dove sta il codice.** Il modulo (606 byte) è nella GROM a `>6500`.
   All'avvio la routine GPL a `>64E0`, chiamata dalla voce del menu, lo
-  copia in RAM a `>2B76`–`>2DE5`. Il valore
-  iniziale di FSTLOW (`>2028`) passa da `>2B76` a `>2DE6`, così il loader di
+  copia in RAM a `>2B76`–`>2DD3`. Il valore
+  iniziale di FSTLOW (`>2028`) passa da `>2B76` a `>2DD4`, così il loader di
   `LOAD` non lo sovrascrive.
 
 Byte modificati:
@@ -97,9 +118,9 @@ Byte modificati:
 | File | Indirizzo | Prima | Dopo |
 |---|---|---|---|
 | 4ADOSC.BIN | `>653C` | `0203 608F` (LI R3,>608F) | `0460 2B76` (B @>2B76) |
-| 4ADOSC.BIN | `>63AE` | ramo "INSERT CHARA1" (non più usato) | banner all'avvio |
+| 4ADOSC.BIN | `>63AE` | ramo "INSERT CHARA1" (non più usato) | banner all'avvio; a `>63E6` la routine di `ADSR` ("CHARA1" a `>640D` resta) |
 | 4ADOSC.BIN | `>6470` | `0460 71A6` (B @AUTO-BAT) | `0460 63B0` (B @banner) |
-| 4ADOSC.BIN | `>779A` | `2B76` | `2DE6` (FSTLOW) |
+| 4ADOSC.BIN | `>779A` | `2B76` | `2DD4` (FSTLOW) |
 | 4ADOSG.BIN | `>6004` | `6090` (lista power-up) | `0000` (nessun avvio automatico) |
 | 4ADOSG.BIN | `>64B2` | `64D0` (EXIT) | `64E0` (avvio dal menu) |
 | 4ADOSG.BIN | `>64B4` | `06` "4A DOS" | `0E` "4ADOS APEDSK99" (nome nel menu) |
@@ -111,7 +132,7 @@ Byte modificati:
 Nella versione di JediMatt42 4A DOS partiva da una routine di power-up
 a ogni reset, quindi `Q` lo faceva solo ripartire. Questo comportamento
 resta nella variante `--mode auto` (`cart/autostart/`), dove a `>6016` il
-`BR >6098` diventa `BR >64E0` (copia del modulo, poi LAUNCH). Nella variante
+`BR >6098` diventa `BR >64E0` (indirizzo ROM, copia del modulo, poi LAUNCH). Nella variante
 predefinita (`cart/menu/`) la lista power-up
 è vuota e 4A DOS parte dalla sua voce nel menu del TI
 ("4ADOS APEDSK99"):
@@ -156,7 +177,7 @@ originali.
 
 `tests/test_adsk.py` esegue il modulo su un mini-emulatore TMS9900 con un
 Arduino simulato. Prova parametri, errori, elenchi su più righe, ARST,
-TIME, PCLS, ADSR bloccato e gli elenchi con APEDSKPR e `OUTPUT ON`.
+TIME, PCLS, ADSR e gli elenchi con APEDSKPR e `OUTPUT ON`.
 
 ## Limiti
 
@@ -165,7 +186,7 @@ TIME, PCLS, ADSR bloccato e gli elenchi con APEDSKPR e `OUTPUT ON`.
 - `ACHR` non c'è, perché 4A DOS carica già il proprio set di caratteri.
 - `TIME` mostra data e ora, ma non c'è una variabile `NTP$` da riempire.
 - Il modulo viene copiato in RAM solo all'avvio della cartuccia. Se un
-  programma lanciato da 4A DOS sovrascrive `>2B76`–`>2DE5`, basta riavviare
+  programma lanciato da 4A DOS sovrascrive `>2B76`–`>2DD3`, basta riavviare
   4A DOS dal menu del FinalGROM99.
 - Una parola di 4 lettere sconosciuta passa prima dal modulo, ma il
   risultato non cambia: "Illegal Command".

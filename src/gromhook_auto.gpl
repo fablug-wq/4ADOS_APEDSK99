@@ -10,13 +10,15 @@
 * ADSKSZ (dimensione del modulo) viene passato dallo script di build.
 ********************************************************************
 LAUNCH EQU  >6098
+ROMGO  EQU  >62E0              partenza di 4A DOS nella ROM (XML >F0)
 BLOB   EQU  >6500              modulo ADSK nella GROM
 RAMDST EQU  >2B76              destinazione in RAM (ex FSTLOW di 4A DOS)
 
        GROM >6000
        AORG >04E0
 
-LDADSK MOVE ADSKSZ,G@BLOB,@RAMDST
+LDADSK DST  ROMGO,@>8300        come la voce del menu: ADSR riparte da qui
+       MOVE ADSKSZ,G@BLOB,@RAMDST       e 4A DOS puo' aver usato >8300
        B    LAUNCH
 
        END
